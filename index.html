@@ -376,7 +376,7 @@ function volBox(){
 /* ---------- share today's workout ---------- */
 function allSlots(){
   const out=[];
-  DATA.days.forEach(d=>d.slots.forEach((s,i)=>{if(!s.off)out.push({id:'d'+d.day+'s'+s._i,s,day:d})}));
+  DATA.days.forEach(d=>d.slots.forEach((s,i)=>{if(!s.off||loggedToday('d'+d.day+'s'+s._i))out.push({id:'d'+d.day+'s'+s._i,s,day:d})}));
   DATA.week.forEach(w=>w.extras.forEach(x=>x.slots.forEach((s,i)=>out.push({id:'x-'+x.key+'-'+i,s,x}))));
   out.push({id:'x-z2swap-0',s:DATA.z2swap,swap:true});
   return out;
@@ -444,6 +444,8 @@ function renderDays(){
 /* ---------- daily recovery check-in ---------- */
 const REC_BASE=56, HRV_BASE=59; // used until 3+ days are logged
 const addDays=(t,n)=>{const x=parseYmd(t);x.setDate(x.getDate()+n);return ymd(x)};
+// a lift with sets logged today stays visible even if the plan changed since
+const loggedToday=id=>{const r=((S.sets||{})[today()]||{})[id];return Array.isArray(r)&&r.some(x=>x&&typeof x==='object'&&x.d)};
 const rcGet=t=>(S.rc&&S.rc[t])||null;
 function recAvg(t,f){f=f||'p';const from=addDays(t,-30);const xs=Object.keys(S.rc||{}).filter(d=>d<t&&d>=from).map(d=>S.rc[d][f]).filter(x=>typeof x==='number');
   return xs.length>=3?Math.round(xs.reduce((a,b)=>a+b,0)/xs.length):(f==='p'?REC_BASE:HRV_BASE)}
@@ -585,7 +587,8 @@ function render(){
   if(d){
     const liftWrap=swapLift?el('details',{class:'moved'},el('summary',{},'Today\'s lift (do it tomorrow)')):m;
     if(!swapLift)m.append(sectHead('Lifting',d.name));
-    d.slots.forEach(s=>{if(s.off)return;const id='d'+d.day+'s'+s._i;if(!swapLift)tracked.push(id);liftWrap.append(slotCard(id,s,dn))});
+    const altDone=d.slots.some(x=>x.alt!=null&&x.off&&loggedToday('d'+d.day+'s'+x._i));
+    d.slots.forEach(s=>{if(s.off&&!loggedToday('d'+d.day+'s'+s._i))return;if(altDone&&s.alt!=null&&!s.off&&!loggedToday('d'+d.day+'s'+s._i))return;const id='d'+d.day+'s'+s._i;if(!swapLift)tracked.push(id);liftWrap.append(slotCard(id,s,dn))});
     if(w.absNote)liftWrap.append(el('p',{class:'snote'},w.absNote));
     if(swapLift)m.append(liftWrap);
   }
@@ -649,8 +652,8 @@ function slotCard(id,s,dn){
     pruneDone();save();render();}},dn[id]?'✓ Done':'Mark done');
   const t0=today();
   if(log==='kg'){
-    const NS=setsAdj(s);
-    const rt=repTarget(s);if(rt)body.append(el('div',{class:'radj'},'Lighter today: all '+NS+' sets, aim for '+rt[0]+'–'+rt[1]+' reps and stop '+(tierFor(today())==='low'?'2–3':'2')+' reps short of failure.'));
+    let NS=setsAdj(s);const ex0=((S.sets||{})[t0]||{})[id],locked=Array.isArray(ex0)&&ex0.length>0&&typeof ex0[0]==='object'&&ex0.every(x=>x.d);if(locked)NS=ex0.length; // finished lifts keep their set count
+    const rt=locked?null:repTarget(s);if(locked){}else if(rt)body.append(el('div',{class:'radj'},'Lighter today: all '+NS+' sets, aim for '+rt[0]+'–'+rt[1]+' reps and stop '+(tierFor(today())==='low'?'2–3':'2')+' reps short of failure.'));
     else if(NS<(s.sets||3)||tierFor(today())==='low'){const why=deloadOn()&&NS===Math.ceil((s.sets||3)/2)?'Lighter week':'Low recovery';body.append(el('div',{class:'radj'},why+': '+NS+' set'+(NS>1?'s':'')+' today instead of '+(s.sets||3)+(tierFor(today())==='low'?'. Stop 1–2 reps short of failure.':'.')))}
     S.sets=S.sets||{};S.sets[t0]=S.sets[t0]||{};
     const le=lastEntry(k), prev=(le&&le[2])||[];
@@ -767,7 +770,7 @@ function finishDay(){
 fetch('data.json',{cache:'no-cache'}).then(r=>r.json()).then(j=>{DATA=j;
   DATA.days.forEach(d=>{d.slots.forEach((sl,i)=>sl._i=i);const mv=d.slots.filter(sl=>sl.at!=null);d.slots=d.slots.filter(sl=>sl.at==null);mv.forEach(sl=>{const k=d.slots.findIndex(x=>x._i===sl.at);d.slots.splice(k<0?d.slots.length:k,0,sl)})});
   // Lighter Thu/Fri split starts on DATA.lightFrom
-  if(DATA.lightFrom&&today()>=DATA.lightFrom){DATA.days.forEach(d=>{d.slots.forEach(sl=>{if(sl.light)Object.assign(sl,sl.light)});if(DATA.lightFocus&&DATA.lightFocus[d.day])d.focus=DATA.lightFocus[d.day]});DATA.week.forEach(w=>{if(w.lightAbsNote)w.absNote=w.lightAbsNote})}
+  if(DATA.lightFrom&&today()>=DATA.lightFrom){DATA.days.forEach(d=>{d.slots.forEach(sl=>{if(sl.light)Object.assign(sl,sl.light);if(sl.alt!=null){const wk=Math.floor((parseYmd(today())-parseYmd(DATA.lightFrom))/6048e5);if(wk%2!==sl.alt)sl.off=1}});if(DATA.lightFocus&&DATA.lightFocus[d.day])d.focus=DATA.lightFocus[d.day]});DATA.week.forEach(w=>{if(w.lightAbsNote)w.absNote=w.lightAbsNote})}
   render()}).catch(()=>{document.getElementById('main').textContent='Could not load the plan. Reload the page to try again.'});
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 </script>
