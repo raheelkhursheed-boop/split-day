@@ -137,6 +137,23 @@ button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid
 .rec p{margin:0;font-size:14px}
 .rtop{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 .rnote{font-size:11px;color:var(--muted)}
+.rform{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end}
+.rform label{display:grid;gap:4px;font-size:12px;color:var(--muted)}
+.rin{width:100%;box-sizing:border-box;border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:10px;padding:10px;font:600 16px var(--body);font-variant-numeric:tabular-nums}
+.rscore{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}.rscore b{font-size:28px;color:var(--fg)}
+.rscore .linkbtn{margin-left:auto}
+.linkbtn{border:0;background:none;color:var(--accent);font:600 13px var(--body);padding:4px 0;cursor:pointer;align-self:flex-start}
+.rbtns{display:flex;gap:8px;flex-wrap:wrap}
+.rec.deload{border-color:var(--accent)}
+.radj{font-size:13px;margin:4px 0 8px;padding:6px 10px;border-radius:8px;background:var(--surface);border:1px solid var(--warn)}
+.trend svg{width:100%;height:auto;display:block;margin-top:8px}
+.trend .tg{stroke:var(--line);stroke-width:1}.trend .tl{fill:var(--muted);font-size:9px}
+.trend .tv{fill:var(--accent);opacity:.35}.trend .tr{fill:none;stroke:var(--ok);stroke-width:2}.trend .td{fill:var(--ok)}
+.trend .ta{stroke:var(--muted);stroke-dasharray:4 3;stroke-width:1}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:6px}
+.legend .k::before{content:'';display:inline-block;width:12px;height:8px;margin-right:5px;border-radius:2px;vertical-align:middle}
+.legend .kv::before{background:var(--accent);opacity:.35}.legend .kr::before{background:var(--ok);height:3px}.legend .ka::before{border-top:1px dashed var(--muted);height:0}
+.wkavg{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:12px;text-align:center;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}.wkavg div{display:grid}.wkavg b{color:var(--fg);font-size:13px}
 .seg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
 .seg button{border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:10px;padding:10px 4px;font:600 13px var(--body);cursor:pointer;font-variant-numeric:tabular-nums}
 .rec.r-g .seg button[aria-pressed="true"]{background:var(--ok);border-color:var(--ok);color:#fff}
@@ -232,11 +249,11 @@ const todayIdx=()=>(new Date().getDay()+6)%7;
 const slug=s=>s.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,80);
 const fmtDate=s=>{const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d).toLocaleDateString(undefined,{day:'numeric',month:'short'})};
 const LS='splitday.v1';
-const BLANK=()=>({v:2,ts:0,unit:'kg',lastDay:0,sel:{},w:{},done:{},hist:{},custom:{},rec:{}});
+const BLANK=()=>({v:2,ts:0,unit:'kg',lastDay:0,sel:{},w:{},done:{},hist:{},custom:{},rec:{},rc:{},z2:{}});
 
 let S=BLANK();
 try{const r=localStorage.getItem(LS);if(r)S=Object.assign(S,JSON.parse(r))}catch(e){}
-if(!S.custom)S.custom={}; if(!S.rec)S.rec={};
+if(!S.custom)S.custom={}; if(!S.rec)S.rec={};if(!S.rc)S.rc={};if(!S.z2)S.z2={};
 let view=todayIdx();
 
 function save(){S.ts=Date.now();try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){toast('Could not save on this device')}}
@@ -369,7 +386,7 @@ function dateForTab(i){const x=new Date();x.setHours(12,0,0,0);x.setDate(x.getDa
 function buildSummary(t){
   t=t||today();const sets=(S.sets||{})[t]||{}, dn=S.done[t]||{}, lines=[];
   const dt=parseYmd(t);const w=DATA.week[(dt.getDay()+6)%7];
-  const recTxt={g:'65% or higher',m:'50–64%',l:'under 50%'}[S.rec[t]];
+  const rc0=rcGet(t);const recTxt=rc0?rc0.p+'%'+(rc0.h!=null?' · HRV '+rc0.h+' ms':'')+({full:'',mid:' (dropped 1 set per lift)',low:' (dropped 2 sets per lift, RIR 1–2)'}[tierFor(t)]||''):{g:'65% or higher',m:'50–64%',l:'under 50%'}[S.rec[t]];
   let liftDays=new Set();
   const body=[];
   allSlots().forEach(({id,s,day})=>{
@@ -379,7 +396,7 @@ function buildSummary(t){
       const rows=(sets[id]||[]).filter(r=>r&&r.d);
       if(!rows.length)return;
       if(day)liftDays.add(day.day);
-      body.push(label+': '+nm,'   '+rows.map(r=>(r.w??0)+' '+S.unit+' × '+(r.r??'?')).join(', ')+(rows.length<(s.sets||3)?'  ('+rows.length+' of '+(s.sets||3)+' sets)':''));
+      body.push(label+': '+nm,'   '+rows.map(r=>(r.w??0)+' '+S.unit+' × '+(r.r??'?')).join(', ')+(rows.length<(t===today()?setsAdj(s):(s.sets||3))?'  ('+rows.length+' of '+(t===today()?setsAdj(s):(s.sets||3))+' sets)':''));
     }else if(log==='min'){
       if(!dn[id])return;
       const h=(S.hist[exKey(o,log)]||[]).find(e=>e[0]===t);
@@ -422,21 +439,111 @@ function renderDays(){
 }
 
 /* ---------- recovery ---------- */
-const REC=[['g','65%+'],['m','50–64%'],['l','Under 50%']];
+/* ---------- daily recovery check-in ---------- */
+const REC_BASE=56, HRV_BASE=59; // used until 3+ days are logged
+const addDays=(t,n)=>{const x=parseYmd(t);x.setDate(x.getDate()+n);return ymd(x)};
+const rcGet=t=>(S.rc&&S.rc[t])||null;
+function recAvg(t,f){f=f||'p';const from=addDays(t,-30);const xs=Object.keys(S.rc||{}).filter(d=>d<t&&d>=from).map(d=>S.rc[d][f]).filter(x=>typeof x==='number');
+  return xs.length>=3?Math.round(xs.reduce((a,b)=>a+b,0)/xs.length):(f==='p'?REC_BASE:HRV_BASE)}
+function tierFor(t){const c=rcGet(t);if(!c||typeof c.p!=='number')return null;return c.p<35?'low':c.p>=recAvg(t)?'full':'mid'}
+function mondayOf(t){const x=parseYmd(t);x.setDate(x.getDate()-((x.getDay()+6)%7));return ymd(x)}
+const deloadOn=()=>!!S.deload&&today()>=S.deload&&today()<addDays(S.deload,7);
+// sets for a weighted lift today, after recovery and lighter-week adjustments
+function setsAdj(s){const n=s.sets||3;let x=n;const tr=tierFor(today());if(tr==='mid')x=n-1;else if(tr==='low')x=n-2;if(deloadOn())x=Math.min(x,Math.ceil(n/2));return Math.max(1,x)}
+const srAdj=s=>(s.log||'kg')==='kg'?s.sr.replace(/^\d+/,String(setsAdj(s))):s.sr;
+function saveRc(t,p,h){
+  if(p==null){delete S.rc[t];delete S.rec[t]}
+  else{S.rc[t]={p};if(h!=null)S.rc[t].h=h;S.rec[t]=p>=65?'g':p>=50?'m':'l'}
+  for(const o of [S.rc,S.rec]){const ks=Object.keys(o).sort();while(ks.length>120)delete o[ks.shift()]}
+  save();render()}
 function recoveryCard(w){
-  const t=today(), r=S.rec[t]||null, isToday=view===todayIdx();
-  const advice={
-    g:'Train as planned. Optional finishers are on.',
-    m:w.lift?'Lift as planned, but stop every set 2–3 reps short of failure. Skip finishers.':'Swap the intervals for easy Zone 2 today.',
-    l:w.lift?'Skip the heavy lift. Do 30–45 min of Zone 2 instead, and do this lift tomorrow.':'Keep it easy: Zone 2 only, or rest.'
-  };
-  const box=el('section',{class:'rec'+(r?' r-'+r:'')},
-    el('div',{class:'rtop'},el('div',{class:'eyebrow'},'Recovery score today'),
-      null),
-    el('div',{class:'seg',role:'group','aria-label':'Recovery score'},...REC.map(([v,l])=>el('button',{type:'button','aria-pressed':String(r===v),onclick:()=>{if(S.rec[t]===v)delete S.rec[t];else S.rec[t]=v;const ks=Object.keys(S.rec).sort();while(ks.length>30)delete S.rec[ks.shift()];save();render()}},l))),
-    el('p',{},r?advice[r]:'Check your watch each morning and tap your score. The plan adjusts.'));
+  const t=today(), c=rcGet(t), tr=tierFor(t), avg=recAvg(t), havg=recAvg(t,'h');
+  const cls={full:'g',mid:'m',low:'l'}[tr];
+  const box=el('section',{class:'rec'+(cls?' r-'+cls:'')});
+  box.append(el('div',{class:'rtop'},el('div',{class:'eyebrow'},'Morning check-in')));
+  if(!c||editingRc){
+    const pi=el('input',{type:'number',inputmode:'numeric',min:'0',max:'100',class:'rin',id:'rc-p',placeholder:'e.g. 56',value:c?String(c.p):''});
+    const hi=el('input',{type:'number',inputmode:'numeric',min:'0',max:'300',class:'rin',id:'rc-h',placeholder:'optional',value:c&&c.h!=null?String(c.h):''});
+    const go=()=>{const p=parseInt(pi.value,10),h=parseInt(hi.value,10);if(isNaN(p)||p<0||p>100){toast('Enter a recovery score from 0 to 100');pi.focus();return}editingRc=false;saveRc(t,p,isNaN(h)?null:h)};
+    pi.addEventListener('keydown',e=>{if(e.key==='Enter')go()});hi.addEventListener('keydown',e=>{if(e.key==='Enter')go()});
+    box.append(el('div',{class:'rform'},
+      el('label',{for:'rc-p'},el('span',{},'Recovery %'),pi),
+      el('label',{for:'rc-h'},el('span',{},'HRV (ms)'),hi),
+      el('button',{type:'button',class:'btn primary',onclick:go},'Save')));
+    box.append(el('p',{},'Enter this morning\'s score from your recovery app. Today\'s sets adjust to it.'));
+    if(c)box.append(el('button',{type:'button',class:'linkbtn',onclick:()=>{editingRc=false;saveRc(t,null)}},'Clear today\'s score'));
+    return box;
+  }
+  const hv=c.h!=null?el('span',{class:'rhrv'},'HRV '+c.h+' ms'+(havg?' · '+(c.h>=havg?'+':'−')+Math.abs(Math.round(100*(c.h-havg)/havg))+'% vs your '+havg+' ms average':'')):null;
+  box.append(el('div',{class:'rscore'},el('b',{},c.p+'%'),el('span',{},'your average '+avg+'%'),hv,
+    el('button',{type:'button',class:'linkbtn',onclick:()=>{editingRc=true;render()}},'Edit')));
+  let msg;
+  if(w.lift){
+    msg=tr==='full'?'At or above your average. Full session today.'+(c.p>=65?' Optional finishers are on.':'')
+      :tr==='mid'?'Below your average. Drop 1 set on every lift. Same weights.'
+      :'Under 35%. Drop 2 sets per lift (1 at minimum) and stop every set 1–2 reps short of failure (RIR 1–2).';
+    if(tr!=='full'&&c.p<65)msg+=' Skip finishers.';
+  }else msg=c.p>=65?'Good to go. Intervals as planned.':'Swap the intervals for easy Zone 2 today.';
+  box.append(el('p',{},msg));
+  if(w.lift&&c.p<50)box.append(el('button',{type:'button',class:'btn','aria-pressed':String(!!S.z2[t]),onclick:()=>{if(S.z2[t])delete S.z2[t];else S.z2[t]=1;const ks=Object.keys(S.z2).sort();while(ks.length>30)delete S.z2[ks.shift()];save();render()}},S.z2[t]?'Back to lifting today':'Swap lifting for Zone 2 instead'));
   return box;
 }
+let editingRc=false;
+/* ---------- lighter-week (deload) suggestion ---------- */
+function e1(sets){let m=0;for(const [w,r] of sets){if(w>0&&r>0)m=Math.max(m,w*(1+r/30))}return m}
+function stalledLifts(){
+  const from=addDays(today(),-42),out=[];
+  for(const k in S.hist){if(k.startsWith('min:'))continue;
+    const h=S.hist[k].filter(e=>e[2]&&e[0]>=from&&e1(e[2])>0);if(h.length<4)continue;
+    const before=Math.max(...h.slice(0,-3).map(e=>e1(e[2]))),last=Math.max(...h.slice(-3).map(e=>e1(e[2])));
+    if(last<=before)out.push(k.replace(/-/g,' ').replace(/^./,x=>x.toUpperCase()))}
+  return out}
+function deloadReason(){
+  if(deloadOn())return null;const t=today(),mon=mondayOf(t),tue=addDays(mon,1);
+  if(S.deloadSkip===mon)return null;
+  const pm=rcGet(mon),pt=rcGet(tue),lim=Math.min(50,recAvg(mon));
+  if(t>=tue&&pm&&pt&&pm.p<lim&&pt.p<lim)return 'Your recovery stayed low on Monday ('+pm.p+'%) and Tuesday ('+pt.p+'%), even after the weekend off.';
+  const st=stalledLifts();
+  if(st.length>=3)return st.length+' lifts haven\'t improved in their last 3 sessions: '+st.slice(0,3).join(', ')+(st.length>3?' and more':'')+'.';
+  return null}
+function deloadCard(){
+  if(deloadOn()){const end=addDays(S.deload,6);
+    return el('section',{class:'rec deload'},el('div',{class:'eyebrow'},'Lighter week · until '+fmtDate(end)),
+      el('p',{},'About half the sets on every lift (3 → 2, 2 → 1). Keep the weights, stop 2 reps short of failure, and skip finishers.'),
+      el('button',{type:'button',class:'linkbtn',onclick:()=>{delete S.deload;save();render()}},'End lighter week'))}
+  const why=deloadReason();if(!why)return null;
+  return el('section',{class:'rec deload'},el('div',{class:'eyebrow'},'Suggestion · lighter week'),
+    el('p',{},el('b',{},why)),
+    el('p',{},'A lighter week usually brings recovery back up and gets lifts moving again. For 7 days: about half the sets, same weights, 2 reps short of failure, no finishers.'),
+    el('div',{class:'rbtns'},
+      el('button',{type:'button',class:'btn primary',onclick:()=>{S.deload=today();save();render();toast('Lighter week started')}},'Start lighter week'),
+      el('button',{type:'button',class:'btn',onclick:()=>{S.deloadSkip=mondayOf(today());save();render()}},'Not this week')))}
+/* ---------- recovery vs training trend ---------- */
+function trendBox(){
+  const t=today(),vb=volByDate(),N=28,days=[];for(let i=N-1;i>=0;i--)days.push(addDays(t,-i));
+  const have=days.filter(d=>rcGet(d)||vb[d]).length;if(have<2)return null;
+  const W=340,H=150,L=28,Rr=8,T=10,B=22,iw=W-L-Rr,ih=H-T-B,bw=iw/N;
+  const vmax=Math.max(1,...days.map(d=>vb[d]?vb[d].v:0)),avg=recAvg(t);
+  const X=i=>L+i*bw+bw/2,Y=p=>T+ih*(1-p/100);
+  let g='';
+  [0,50,100].forEach(p=>g+='<line class="tg" x1="'+L+'" x2="'+(W-Rr)+'" y1="'+Y(p)+'" y2="'+Y(p)+'"/><text class="tl" x="'+(L-4)+'" y="'+(Y(p)+4)+'" text-anchor="end">'+p+'</text>');
+  days.forEach((d,i)=>{const v=vb[d]?vb[d].v:0;if(v){const h=ih*v/vmax;g+='<rect class="tv" x="'+(L+i*bw+1)+'" y="'+(T+ih-h)+'" width="'+(bw-2)+'" height="'+h+'" rx="2"><title>'+fmtDate(d)+': '+fmtVol(v)+'</title></rect>'}
+    if(parseYmd(d).getDay()===1)g+='<text class="tl" x="'+X(i)+'" y="'+(H-6)+'" text-anchor="middle">'+fmtDate(d)+'</text>'});
+  g+='<line class="ta" x1="'+L+'" x2="'+(W-Rr)+'" y1="'+Y(avg)+'" y2="'+Y(avg)+'"/>';
+  const pts=days.map((d,i)=>rcGet(d)?[X(i),Y(rcGet(d).p),d]:null).filter(Boolean);
+  if(pts.length>1)g+='<polyline class="tr" points="'+pts.map(p=>p[0]+','+p[1]).join(' ')+'"/>';
+  pts.forEach(p=>g+='<circle class="td" cx="'+p[0]+'" cy="'+p[1]+'" r="3"><title>'+fmtDate(p[2])+': '+rcGet(p[2]).p+'%</title></circle>');
+  const svg=el('div',{class:'trend'});svg.innerHTML='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Recovery score and weight moved per day, last 4 weeks">'+g+'</svg>';
+  // weekday pattern
+  const by=[[],[],[],[],[],[],[]];Object.keys(S.rc||{}).filter(d=>d>=addDays(t,-56)).forEach(d=>by[(parseYmd(d).getDay()+6)%7].push(S.rc[d].p));
+  const dm=by.map(a=>a.length?Math.round(a.reduce((x,y)=>x+y,0)/a.length):null);
+  return el('section',{class:'card'},el('div',{class:'body'},
+    el('div',{class:'slot'},'Recovery vs training'),
+    el('p',{class:'last'},'Last 4 weeks. Bars show weight moved, the line shows your recovery %, and the dashed line is your '+avg+'% average.'),
+    svg,
+    el('div',{class:'legend'},el('span',{class:'k kv'},'Weight moved'),el('span',{class:'k kr'},'Recovery %'),el('span',{class:'k ka'},'Average')),
+    dm.some(x=>x!=null)?el('div',{class:'wkavg'},...dm.map((x,i)=>el('div',{},el('b',{},x==null?'–':x+'%'),el('span',{},'MTWTFSS'[i])))):null,
+    dm.some(x=>x!=null)?el('p',{class:'last'},'Average recovery by weekday, last 8 weeks.'):null))}
 const recNow=()=>view===todayIdx()?(S.rec[today()]||null):null;
 
 /* ---------- render ---------- */
@@ -457,9 +564,9 @@ function render(){
       el('p',{class:'last'},'No lifting and no cardio today. If Thursday\'s Zone 2 got skipped because your legs felt heavy, you can do it today instead.'))));
     m.append(backupBox());m.append(credits());return;
   }
-  if(view===todayIdx())m.append(recoveryCard(w));
+  if(view===todayIdx()){m.append(recoveryCard(w));const dl=deloadCard();if(dl)m.append(dl)}
   // Low recovery on a lift day: Zone 2 replaces the lift
-  const swapLift=d&&r==='l';
+  const swapLift=d&&view===todayIdx()&&!!S.z2[t];
   if(swapLift){
     m.append(sectHead('Instead of lifting','Zone 2 cardio'));
     const id='x-z2swap-0';tracked.push(id);m.append(slotCard(id,DATA.z2swap,dn));
@@ -474,7 +581,7 @@ function render(){
   w.extras.forEach(x=>{
     if(x.kind==='finisher'){
       m.append(sectHead('Optional · 8–12 min',x.title));
-      if(r==='m'||r==='l'){m.append(el('p',{class:'snote'},'Skip it today. Finishers are only for days when recovery is 65% or higher.'));return}
+      if(r==='m'||r==='l'||deloadOn()){m.append(el('p',{class:'snote'},deloadOn()?'Skip it during the lighter week.':'Skip it today. Finishers are only for days when recovery is 65% or higher.'));return}
       if(swapLift)return;
       m.append(el('p',{class:'snote'},'Only on days when recovery is 65% or higher.'));
       x.slots.forEach((s,i)=>m.append(slotCard('x-'+x.key+'-'+i,s,dn)));
@@ -495,7 +602,7 @@ function render(){
   m.append(el('button',{class:'finish',type:'button',onclick:finishDay},'Finish '+DOW_FULL[w.dow]));
   {const sd=dateForTab(view),isT=sd===today();m.append(el('button',{class:'btn sharebtn',type:'button',onclick:()=>shareToday(sd)},isT?'Share today\'s workout':'Share '+DOW_FULL[w.dow]+'\'s workout ('+fmtDate(sd)+')'))}
   m.append(el('textarea',{id:'share-text',class:'sharebox',hidden:'','aria-label':'Workout summary',readonly:''}));
-  m.append(volBox()||'');m.append(backupBox());m.append(credits());
+  m.append(volBox()||'');m.append(trendBox()||'');m.append(backupBox());m.append(credits());
 }
 const sectHead=(eb,title)=>el('div',{class:'sect'},el('div',{class:'eyebrow'},eb),el('h2',{},title));
 const credits=()=>el('p',{class:'note'},'Animations: free-exercise-db (public domain). Where a machine or cable version has no animation of its own, a close variation is shown and marked.');
@@ -509,7 +616,7 @@ function slotCard(id,s,dn){
   const card=el('article',{class:'card'+(dn[id]?' done':'')});
   card.append(el('div',{class:'chead'},
     el('div',{},el('div',{class:'eyebrow'},s.m),el('div',{class:'slot'},s.s)),
-    el('div',{class:'cright'},el('div',{class:'sr'},s.sr),(s.log==='min'||(s.log==='none'&&!/^3 rounds/.test(s.sr)))?null:el('div',{class:'restlbl'},'Rest '+fmtT(restFor(s))),el('button',{type:'button',class:'edit',onclick:()=>{editing.add(id);rerender(card,id,s)}},'Edit options'))));
+    el('div',{class:'cright'},el('div',{class:'sr'},srAdj(s)),(s.log==='min'||(s.log==='none'&&!/^3 rounds/.test(s.sr)))?null:el('div',{class:'restlbl'},'Rest '+fmtT(restFor(s))),el('button',{type:'button',class:'edit',onclick:()=>{editing.add(id);rerender(card,id,s)}},'Edit options'))));
   const opts=el('div',{class:'opts',role:'group','aria-label':'Options for '+s.s});
   OPTS.forEach((op,j)=>opts.append(el('button',{type:'button',class:'opt','aria-pressed':String(j===sel),onclick:()=>{S.sel[id]=j;save();const n=rerender(card,id,s);n.querySelector('.opt[aria-pressed="true"]').scrollIntoView({block:'nearest',inline:'nearest'})}},
     el('span',{class:'eq'},op.eq),el('span',{class:'t'},op.n.split(' · ')[0]))));
@@ -531,7 +638,8 @@ function slotCard(id,s,dn){
     pruneDone();save();render();}},dn[id]?'✓ Done':'Mark done');
   const t0=today();
   if(log==='kg'){
-    const NS=s.sets||3;
+    const NS=setsAdj(s);
+    if(NS<(s.sets||3)||tierFor(today())==='low'){const why=deloadOn()&&NS===Math.ceil((s.sets||3)/2)?'Lighter week':'Low recovery';body.append(el('div',{class:'radj'},why+': '+NS+' set'+(NS>1?'s':'')+' today instead of '+(s.sets||3)+(tierFor(today())==='low'?'. Stop 1–2 reps short of failure.':'.')))}
     S.sets=S.sets||{};S.sets[t0]=S.sets[t0]||{};
     const le=lastEntry(k), prev=(le&&le[2])||[];
     let rows=S.sets[t0][id];
@@ -633,7 +741,7 @@ function backupBox(){
     ta,
     el('div',{class:'erow2'},
       el('button',{type:'button',class:'btn',onclick:async()=>{ta.value=JSON.stringify(S);ta.select();try{await navigator.clipboard.writeText(ta.value);toast('Backup copied')}catch(e){toast('Backup selected. Copy it.')}}},'Copy backup'),
-      el('button',{type:'button',class:'btn primary',onclick:()=>{try{const j=JSON.parse(ta.value);if(!j||typeof j!=='object'||!('w' in j))throw 0;S=Object.assign(BLANK(),j);if(!S.rec)S.rec={};if(!S.custom)S.custom={};save();render();toast('Backup restored')}catch(e){toast('That doesn\'t look like a backup')}}},'Restore from text')));
+      el('button',{type:'button',class:'btn primary',onclick:()=>{try{const j=JSON.parse(ta.value);if(!j||typeof j!=='object'||!('w' in j))throw 0;S=Object.assign(BLANK(),j);if(!S.rec)S.rec={};if(!S.rc)S.rc={};if(!S.z2)S.z2={};if(!S.custom)S.custom={};save();render();toast('Backup restored')}catch(e){toast('That doesn\'t look like a backup')}}},'Restore from text')));
 }
 function logHist(k,w,sets){const t=today();const h=(S.hist[k]=S.hist[k]||[]);const e=sets?[t,w,sets]:[t,w];if(h.length&&h[h.length-1][0]===t)h[h.length-1]=e;else h.push(e);if(h.length>40)h.splice(0,h.length-40)}
 function unlogHist(k){const h=S.hist[k];if(h&&h.length&&h[h.length-1][0]===today())h.pop()}
