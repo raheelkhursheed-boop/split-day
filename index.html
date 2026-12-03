@@ -154,6 +154,8 @@ button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid
 .legend .k::before{content:'';display:inline-block;width:12px;height:8px;margin-right:5px;border-radius:2px;vertical-align:middle}
 .legend .kv::before{background:var(--accent);opacity:.35}.legend .kr::before{background:var(--ok);height:3px}.legend .ka::before{border-top:1px dashed var(--muted);height:0}
 .wkavg{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:12px;text-align:center;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}.wkavg div{display:grid}.wkavg b{color:var(--fg);font-size:13px}
+.seg.two{grid-template-columns:1fr 1fr}
+.rec .seg button[aria-pressed="true"]{background:var(--fg);border-color:var(--fg);color:var(--bg)}
 .seg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
 .seg button{border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:10px;padding:10px 4px;font:600 13px var(--body);cursor:pointer;font-variant-numeric:tabular-nums}
 .rec.r-g .seg button[aria-pressed="true"]{background:var(--ok);border-color:var(--ok);color:#fff}
@@ -253,7 +255,7 @@ const BLANK=()=>({v:2,ts:0,unit:'kg',lastDay:0,sel:{},w:{},done:{},hist:{},custo
 
 let S=BLANK();
 try{const r=localStorage.getItem(LS);if(r)S=Object.assign(S,JSON.parse(r))}catch(e){}
-if(!S.custom)S.custom={}; if(!S.rec)S.rec={};if(!S.rc)S.rc={};if(!S.z2)S.z2={};
+if(!S.custom)S.custom={}; if(!S.rec)S.rec={};if(!S.adjMode)S.adjMode={};if(!S.rc)S.rc={};if(!S.z2)S.z2={};
 let view=todayIdx();
 
 function save(){S.ts=Date.now();try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){toast('Could not save on this device')}}
@@ -386,7 +388,7 @@ function dateForTab(i){const x=new Date();x.setHours(12,0,0,0);x.setDate(x.getDa
 function buildSummary(t){
   t=t||today();const sets=(S.sets||{})[t]||{}, dn=S.done[t]||{}, lines=[];
   const dt=parseYmd(t);const w=DATA.week[(dt.getDay()+6)%7];
-  const rc0=rcGet(t);const recTxt=rc0?rc0.p+'%'+(rc0.h!=null?' · HRV '+rc0.h+' ms':'')+({full:'',mid:' (dropped 1 set per lift)',low:' (dropped 2 sets per lift, RIR 1–2)'}[tierFor(t)]||''):{g:'65% or higher',m:'50–64%',l:'under 50%'}[S.rec[t]];
+  const rc0=rcGet(t);const recTxt=rc0?rc0.p+'%'+(rc0.h!=null?' · HRV '+rc0.h+' ms':'')+((t===today()&&repsMode()&&tierFor(t)&&tierFor(t)!=='full'?' (kept all sets, fewer reps)':({full:'',mid:' (dropped 1 set per lift)',low:' (dropped 2 sets per lift, RIR 1–2)'}[tierFor(t)]||''))):{g:'65% or higher',m:'50–64%',l:'under 50%'}[S.rec[t]];
   let liftDays=new Set();
   const body=[];
   allSlots().forEach(({id,s,day})=>{
@@ -449,8 +451,13 @@ function tierFor(t){const c=rcGet(t);if(!c||typeof c.p!=='number')return null;re
 function mondayOf(t){const x=parseYmd(t);x.setDate(x.getDate()-((x.getDay()+6)%7));return ymd(x)}
 const deloadOn=()=>!!S.deload&&today()>=S.deload&&today()<addDays(S.deload,7);
 // sets for a weighted lift today, after recovery and lighter-week adjustments
-function setsAdj(s){const n=s.sets||3;let x=n;const tr=tierFor(today());if(tr==='mid')x=n-1;else if(tr==='low')x=n-2;if(deloadOn())x=Math.min(x,Math.ceil(n/2));return Math.max(1,x)}
-const srAdj=s=>(s.log||'kg')==='kg'?s.sr.replace(/^\d+/,String(setsAdj(s))):s.sr;
+const repsMode=()=>!!(S.adjMode&&S.adjMode[today()]==='reps');
+const adjActive=()=>{const tr=tierFor(today());return tr==='mid'||tr==='low'||deloadOn()};
+// "keep all sets, fewer reps": lower the rep target instead of dropping sets
+function repTarget(s){const m=s.sr.match(/×\s*(\d+)\s*[–-]\s*(\d+)/);if(!m||!repsMode()||!adjActive())return null;let lo=+m[1],hi=+m[2];const tr=tierFor(today());
+  if(tr==='low'){lo=Math.max(1,lo-2);hi=Math.max(lo+1,hi-3)}else{hi=Math.max(lo+1,hi-2)}return [lo,hi]}
+function setsAdj(s){const n=s.sets||3;if(repsMode())return n;let x=n;const tr=tierFor(today());if(tr==='mid')x=n-1;else if(tr==='low')x=n-2;if(deloadOn())x=Math.min(x,Math.ceil(n/2));return Math.max(1,x)}
+const srAdj=s=>{if((s.log||'kg')!=='kg')return s.sr;const rt=repTarget(s);return rt?s.sr.replace(/×\s*\d+\s*[–-]\s*\d+/,'× '+rt[0]+'–'+rt[1]):s.sr.replace(/^\d+/,String(setsAdj(s)))};
 function saveRc(t,p,h){
   if(p==null){delete S.rc[t];delete S.rec[t]}
   else{S.rc[t]={p};if(h!=null)S.rc[t].h=h;S.rec[t]=p>=65?'g':p>=50?'m':'l'}
@@ -484,7 +491,10 @@ function recoveryCard(w){
       :'Under 35%. Drop 2 sets per lift (1 at minimum) and stop every set 1–2 reps short of failure (RIR 1–2).';
     if(tr!=='full'&&c.p<65)msg+=' Skip finishers.';
   }else msg=c.p>=65?'Good to go. Intervals as planned.':'Swap the intervals for easy Zone 2 today.';
+  if(w.lift&&repsMode()&&tr!=='full')msg=tr==='mid'?'Below your average. Keep all your sets, but aim 2 reps lower at the top of each range and stop 2 reps short of failure.':'Under 35%. Keep all your sets, but aim lower on reps (about 2–3 fewer) and stop every set 2–3 reps short of failure.';
   box.append(el('p',{},msg));
+  if(w.lift&&tr!=='full'){const md=repsMode()?'reps':'sets';box.append(el('div',{class:'seg two',role:'group','aria-label':'How to make today lighter'},
+    ...[['sets','Fewer sets'],['reps','All sets, fewer reps']].map(([v,l])=>el('button',{type:'button','aria-pressed':String(md===v),onclick:()=>{S.adjMode=S.adjMode||{};if(v==='reps')S.adjMode[t]='reps';else delete S.adjMode[t];const ks=Object.keys(S.adjMode).sort();while(ks.length>30)delete S.adjMode[ks.shift()];save();render()}},l))))}
   if(w.lift&&c.p<50)box.append(el('button',{type:'button',class:'btn','aria-pressed':String(!!S.z2[t]),onclick:()=>{if(S.z2[t])delete S.z2[t];else S.z2[t]=1;const ks=Object.keys(S.z2).sort();while(ks.length>30)delete S.z2[ks.shift()];save();render()}},S.z2[t]?'Back to lifting today':'Swap lifting for Zone 2 instead'));
   return box;
 }
@@ -509,7 +519,8 @@ function deloadReason(){
 function deloadCard(){
   if(deloadOn()){const end=addDays(S.deload,6);
     return el('section',{class:'rec deload'},el('div',{class:'eyebrow'},'Lighter week · until '+fmtDate(end)),
-      el('p',{},'About half the sets on every lift (3 → 2, 2 → 1). Keep the weights, stop 2 reps short of failure, and skip finishers.'),
+      el('p',{},repsMode()?'Keeping all sets today with fewer reps. Keep the weights, stop 2 reps short of failure, and skip finishers.':'About half the sets on every lift (3 → 2, 2 → 1). Keep the weights, stop 2 reps short of failure, and skip finishers.'),
+      el('button',{type:'button',class:'linkbtn',onclick:()=>{S.adjMode=S.adjMode||{};if(repsMode())delete S.adjMode[today()];else S.adjMode[today()]='reps';save();render()}},repsMode()?'Use fewer sets today instead':'Keep all sets today, fewer reps instead'),
       el('button',{type:'button',class:'linkbtn',onclick:()=>{delete S.deload;save();render()}},'End lighter week'))}
   const why=deloadReason();if(!why)return null;
   return el('section',{class:'rec deload'},el('div',{class:'eyebrow'},'Suggestion · lighter week'),
@@ -639,7 +650,8 @@ function slotCard(id,s,dn){
   const t0=today();
   if(log==='kg'){
     const NS=setsAdj(s);
-    if(NS<(s.sets||3)||tierFor(today())==='low'){const why=deloadOn()&&NS===Math.ceil((s.sets||3)/2)?'Lighter week':'Low recovery';body.append(el('div',{class:'radj'},why+': '+NS+' set'+(NS>1?'s':'')+' today instead of '+(s.sets||3)+(tierFor(today())==='low'?'. Stop 1–2 reps short of failure.':'.')))}
+    const rt=repTarget(s);if(rt)body.append(el('div',{class:'radj'},'Lighter today: all '+NS+' sets, aim for '+rt[0]+'–'+rt[1]+' reps and stop '+(tierFor(today())==='low'?'2–3':'2')+' reps short of failure.'));
+    else if(NS<(s.sets||3)||tierFor(today())==='low'){const why=deloadOn()&&NS===Math.ceil((s.sets||3)/2)?'Lighter week':'Low recovery';body.append(el('div',{class:'radj'},why+': '+NS+' set'+(NS>1?'s':'')+' today instead of '+(s.sets||3)+(tierFor(today())==='low'?'. Stop 1–2 reps short of failure.':'.')))}
     S.sets=S.sets||{};S.sets[t0]=S.sets[t0]||{};
     const le=lastEntry(k), prev=(le&&le[2])||[];
     let rows=S.sets[t0][id];
@@ -651,7 +663,7 @@ function slotCard(id,s,dn){
       if(doneRows.length){const top=doneRows[doneRows.length-1].w;if(top!=null)S.w[k]=top;logHist(k,top??0,doneRows.map(x=>[x.w??0,x.r??0]))}else unlogHist(k);
       if(doneRows.length===rows.length)S.done[t0][id]=true;else delete S.done[t0][id];
       save()};
-    const tgt=(s.sr.match(/×\s*([\d–-]+)/)||[])[1]||'';
+    const tgt=(srAdj(s).match(/×\s*([\d–-]+)/)||[])[1]||'';
     const pg=progressFor(s,k);
     if(pg){
       const applyBtn=pg.kind==='up'&&rows.some(x=>!x.d)?el('button',{type:'button',class:'btn apply',onclick:()=>{rows.forEach(x=>{if(!x.d)x.w=pg.w});commitSets();render();toast('Set to '+pg.w+' '+S.unit)}},'Use '+pg.w+' '+S.unit):null;
@@ -741,7 +753,7 @@ function backupBox(){
     ta,
     el('div',{class:'erow2'},
       el('button',{type:'button',class:'btn',onclick:async()=>{ta.value=JSON.stringify(S);ta.select();try{await navigator.clipboard.writeText(ta.value);toast('Backup copied')}catch(e){toast('Backup selected. Copy it.')}}},'Copy backup'),
-      el('button',{type:'button',class:'btn primary',onclick:()=>{try{const j=JSON.parse(ta.value);if(!j||typeof j!=='object'||!('w' in j))throw 0;S=Object.assign(BLANK(),j);if(!S.rec)S.rec={};if(!S.rc)S.rc={};if(!S.z2)S.z2={};if(!S.custom)S.custom={};save();render();toast('Backup restored')}catch(e){toast('That doesn\'t look like a backup')}}},'Restore from text')));
+      el('button',{type:'button',class:'btn primary',onclick:()=>{try{const j=JSON.parse(ta.value);if(!j||typeof j!=='object'||!('w' in j))throw 0;S=Object.assign(BLANK(),j);if(!S.rec)S.rec={};if(!S.adjMode)S.adjMode={};if(!S.rc)S.rc={};if(!S.z2)S.z2={};if(!S.custom)S.custom={};save();render();toast('Backup restored')}catch(e){toast('That doesn\'t look like a backup')}}},'Restore from text')));
 }
 function logHist(k,w,sets){const t=today();const h=(S.hist[k]=S.hist[k]||[]);const e=sets?[t,w,sets]:[t,w];if(h.length&&h[h.length-1][0]===t)h[h.length-1]=e;else h.push(e);if(h.length>40)h.splice(0,h.length-40)}
 function unlogHist(k){const h=S.hist[k];if(h&&h.length&&h[h.length-1][0]===today())h.pop()}
