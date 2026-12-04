@@ -1133,11 +1133,7 @@
        "eq": "FW",
        "img": "Plie_Dumbbell_Squat"
       }
-     ],
-     "light": {
-      "sets": 2,
-      "sr": "2 × 10–15"
-     }
+     ]
     },
     {
      "m": "Calves",
@@ -1249,11 +1245,7 @@
        "n": "Side-lying hip abduction",
        "eq": "FW"
       }
-     ],
-     "light": {
-      "sets": 2,
-      "sr": "2 × 10–15"
-     }
+     ]
     }
    ]
   }
