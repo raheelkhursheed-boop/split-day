@@ -1135,8 +1135,8 @@
       }
      ],
      "light": {
-      "alt": 0,
-      "note": "Fridays alternate: inner (adduction) one week, outer (abduction) the next."
+      "sets": 2,
+      "sr": "2 × 10–15"
      }
     },
     {
@@ -1251,8 +1251,8 @@
       }
      ],
      "light": {
-      "alt": 1,
-      "note": "Fridays alternate: outer (abduction) one week, inner (adduction) the next."
+      "sets": 2,
+      "sr": "2 × 10–15"
      }
     }
    ]
@@ -2434,6 +2434,6 @@
  "lightFrom": "2026-11-30",
  "lightFocus": {
   "4": "Chest, back, side delts, one arm move · lighter day",
-  "5": "Squat, hinge, glutes, inner or outer thigh, calves · lighter day"
+  "5": "Squat, hinge, glutes, inner and outer thigh, calves · lighter day"
  }
 }
