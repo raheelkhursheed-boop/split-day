@@ -39,10 +39,11 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 header{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--surface);border-bottom:1px solid var(--line)}
 header .wrap{padding-block:10px;display:flex;flex-direction:column;gap:10px}
 .toprow{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.brand{font-family:var(--display);font-weight:700;font-size:22px;letter-spacing:.02em;text-transform:uppercase}
-.unit{display:flex;border:1px solid var(--line);border-radius:999px;overflow:hidden}
-.unit button{border:0;background:none;color:var(--muted);font:600 13px var(--body);padding:6px 12px;cursor:pointer}
-.unit button[aria-pressed="true"]{background:var(--fg);color:var(--bg)}
+.brand{font-family:var(--display);font-weight:700;font-size:22px;letter-spacing:.02em;text-transform:uppercase;white-space:nowrap}
+.tools{display:flex;gap:8px;align-items:center;flex-shrink:0}
+.unit,.alertsw{display:flex;border:1px solid var(--line);border-radius:999px;overflow:hidden}
+.unit button,.alertsw button{border:0;background:none;color:var(--muted);font:600 13px var(--body);padding:6px 12px;cursor:pointer}
+.unit button[aria-pressed="true"],.alertsw button[aria-pressed="true"]{background:var(--fg);color:var(--bg)}
 .days{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
 .days button{border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:10px;padding:6px 0 7px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:3px;font:600 12px var(--body)}
 .days button .plate{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font:700 13px var(--display);color:#fff;border:2px solid transparent}
@@ -223,9 +224,15 @@ body.resting main .wrap{padding-bottom:120px}
   <div class="wrap">
     <div class="toprow">
       <div class="brand">Split Day</div>
-      <div class="unit" role="group" aria-label="Weight unit">
-        <button id="u-kg" type="button" data-u="kg">kg</button>
-        <button id="u-lb" type="button" data-u="lb">lb</button>
+      <div class="tools">
+        <div class="alertsw" role="group" aria-label="Rest timer alert">
+          <button type="button" data-a="buzz" title="Vibrate when rest ends. Does not interrupt podcasts or music.">Buzz</button>
+          <button type="button" data-a="sound" title="Beep when rest ends.">Sound</button>
+        </div>
+        <div class="unit" role="group" aria-label="Weight unit">
+          <button id="u-kg" type="button" data-u="kg">kg</button>
+          <button id="u-lb" type="button" data-u="lb">lb</button>
+        </div>
       </div>
     </div>
     <nav class="days" id="days" aria-label="Training day"></nav>
@@ -288,9 +295,30 @@ function restFor(s){
 }
 const fmtT=x=>{x=Math.max(0,Math.ceil(x));return Math.floor(x/60)+':'+String(x%60).padStart(2,'0')};
 let T={end:0,total:0,label:'',iv:null,ac:null};
-function beep(){try{const ac=T.ac;if(!ac)return;[0,0.25,0.5].forEach(t=>{const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=880;g.gain.setValueAtTime(0.0001,ac.currentTime+t);g.gain.exponentialRampToValueAtTime(0.3,ac.currentTime+t+0.02);g.gain.exponentialRampToValueAtTime(0.0001,ac.currentTime+t+0.18);o.connect(g).connect(ac.destination);o.start(ac.currentTime+t);o.stop(ac.currentTime+t+0.2)})}catch(e){}}
-function startRest(sec,label){
+/* Rest-end alert. Default 'buzz' vibrates only and never opens an audio
+   session, so podcasts and music keep playing. 'sound' beeps; where the
+   Audio Session API exists (iOS Safari 17+) it is set to 'ambient' so the
+   beep mixes over other audio instead of stopping it. */
+const alertMode=()=>S.alert==='sound'?'sound':'buzz';
+function setAlert(a){
+  if(a===alertMode())return;
+  S.alert=a;save();
+  if(a==='buzz')releaseAudio();
+  render();
+  if(a==='buzz')toast(navigator.vibrate?'Timer will vibrate only':'Timer is silent. This browser cannot vibrate, so watch for "Go"');
+  else toast('Timer will beep');
+}
+function releaseAudio(){try{T.ac&&T.ac.close()}catch(e){}T.ac=null}
+function primeAudio(){
+  if(alertMode()!=='sound')return;
+  try{if(navigator.audioSession)navigator.audioSession.type='ambient'}catch(e){}
   try{T.ac=T.ac||new (window.AudioContext||window.webkitAudioContext)();T.ac.resume&&T.ac.resume()}catch(e){}
+}
+function buzz(){try{navigator.vibrate&&navigator.vibrate([300,150,300])}catch(e){}}
+function beep(){try{const ac=T.ac;if(!ac)return;if(ac.state==='suspended'&&ac.resume)ac.resume();[0,0.25,0.5].forEach(t=>{const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=880;g.gain.setValueAtTime(0.0001,ac.currentTime+t);g.gain.exponentialRampToValueAtTime(0.3,ac.currentTime+t+0.02);g.gain.exponentialRampToValueAtTime(0.0001,ac.currentTime+t+0.18);o.connect(g).connect(ac.destination);o.start(ac.currentTime+t);o.stop(ac.currentTime+t+0.2)});setTimeout(()=>{try{ac.suspend&&ac.suspend()}catch(e){}},1200)}catch(e){}}
+function restAlert(){buzz();if(alertMode()==='sound')beep()}
+function startRest(sec,label){
+  primeAudio();
   T.total=sec;T.end=Date.now()+sec*1000;T.label=label;
   try{sessionStorage.setItem('splitday.rest',JSON.stringify({end:T.end,total:T.total,label}))}catch(e){}
   tick();clearInterval(T.iv);T.iv=setInterval(tick,250);
@@ -305,7 +333,7 @@ function tick(){
   const tEl=document.getElementById('rest-time');
   const bar=document.getElementById('rest-bar');
   if(left<=0){
-    if(!box.classList.contains('over')){box.classList.add('over');try{navigator.vibrate&&navigator.vibrate([300,150,300])}catch(e){}beep()}
+    if(!box.classList.contains('over')){box.classList.add('over');restAlert()}
     tEl.textContent='Go';bar.style.width='100%';
     if(left<-8)stopRest();
     return;
@@ -440,6 +468,7 @@ function renderDays(){
       el('span',{class:'dow'},w.dow),p,el('span',{class:'up'},i===ti?'Today':'')));
   });
   document.querySelectorAll('.unit button').forEach(b=>{b.setAttribute('aria-pressed',String(b.dataset.u===S.unit));b.onclick=()=>setUnit(b.dataset.u)});
+  document.querySelectorAll('.alertsw button').forEach(b=>{b.setAttribute('aria-pressed',String(b.dataset.a===alertMode()));b.onclick=()=>setAlert(b.dataset.a)});
 }
 
 /* ---------- recovery ---------- */
