@@ -344,7 +344,11 @@ function tick(){
 }
 function adjustRest(d){if(!T.end)return;if(T.end<Date.now())T.end=Date.now();T.end+=d*1000;T.total=Math.max(T.total+d,1);document.getElementById('rest').classList.remove('over');tick()}
 try{const r=JSON.parse(sessionStorage.getItem('splitday.rest')||'null');if(r&&r.end>Date.now()){T.end=r.end;T.total=r.total;T.label=r.label;T.iv=setInterval(tick,250)}}catch(e){}
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){try{T.ac&&T.ac.state==='running'&&T.ac.suspend()}catch(e){}}else tick()});
+/* Never hold the audio session while the app sits in the background: a
+   running AudioContext from an earlier rest would grab it again (pausing
+   podcasts) as soon as the app is reopened. */
+addEventListener('pagehide',()=>{try{T.ac&&T.ac.suspend()}catch(e){}});
 
 
 
