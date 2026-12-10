@@ -853,7 +853,15 @@ fetch('data.json',{cache:'no-cache'}).then(r=>r.json()).then(j=>{DATA=j;
   // Lighter Thu/Fri split starts on DATA.lightFrom
   if(DATA.lightFrom&&today()>=DATA.lightFrom){DATA.days.forEach(d=>{d.slots.forEach(sl=>{if(sl.light)Object.assign(sl,sl.light);if(sl.alt!=null){const wk=Math.floor((parseYmd(today())-parseYmd(DATA.lightFrom))/6048e5);if(wk%2!==sl.alt)sl.off=1}});if(DATA.lightFocus&&DATA.lightFocus[d.day])d.focus=DATA.lightFocus[d.day]});DATA.week.forEach(w=>{if(w.lightAbsNote)w.absNote=w.lightAbsNote})}
   applyLogLink();render()}).catch(()=>{document.getElementById('main').textContent='Could not load the plan. Reload the page to try again.'});
-if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+// Auto-update: when the app opens or comes back to the front, check the live version and reload if it changed.
+const APP_VER='splitday-v22';
+async function checkUpdate(){try{const r=await fetch('sw.js?t='+Date.now(),{cache:'no-store'});const m=(await r.text()).match(/splitday-v\d+/);if(!m||m[0]===APP_VER)return;
+  let tried=null;try{tried=sessionStorage.getItem('splitday.upd')}catch(e){}if(tried===m[0])return;try{sessionStorage.setItem('splitday.upd',m[0])}catch(e){}
+  if(navigator.serviceWorker){const reg=await navigator.serviceWorker.getRegistration();if(reg)await reg.update().catch(()=>{})}
+  location.reload()}catch(e){}}
+if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{}));
+addEventListener('load',checkUpdate);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkUpdate()});
 </script>
 </body>
 </html>
