@@ -157,6 +157,7 @@ button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid
 .wkavg{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:12px;text-align:center;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}.wkavg div{display:grid}.wkavg b{color:var(--fg);font-size:13px}
 .addlift{margin:6px 0 14px}.addlift summary{cursor:pointer;color:var(--accent);font-weight:600;font-size:14px;padding:8px 0}
 .addl{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.rform.two{grid-template-columns:1fr auto;margin-top:8px}
 .seg.two{grid-template-columns:1fr 1fr}
 .rec .seg button[aria-pressed="true"]{background:var(--fg);border-color:var(--fg);color:var(--bg)}
 .seg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
@@ -413,6 +414,7 @@ function allSlots(){
   DATA.days.forEach(d=>d.slots.forEach((s,i)=>{if(!s.off||loggedToday('d'+d.day+'s'+s._i)||addedToday('d'+d.day+'s'+s._i))out.push({id:'d'+d.day+'s'+s._i,s,day:d})}));
   DATA.week.forEach(w=>w.extras.forEach(x=>x.slots.forEach((s,i)=>out.push({id:'x-'+x.key+'-'+i,s,x}))));
   out.push({id:'x-z2swap-0',s:DATA.z2swap,swap:true});
+  const seen=new Set();Object.values(S.extra||{}).forEach(a=>a.forEach(n=>{const id=extraId(n);if(!seen.has(id)){seen.add(id);out.push({id,s:extraSlot(n)})}}));
   return out;
 }
 const ymd=x=>x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');
@@ -427,7 +429,7 @@ function buildSummary(t){
   const body=[];
   allSlots().forEach(({id,s,day})=>{
     const log=s.log||'kg';const OPTS=S.custom[id]||s.o;const o=OPTS[S.sel[id]??0]||OPTS[0];const nm=o.n.split(' · ')[0];
-    const label=s.m+' · '+s.s;
+    const label=s.extra?s.m:s.m+' · '+s.s;
     if(log==='kg'){
       const rows=(sets[id]||[]).filter(r=>r&&r.d);
       if(!rows.length)return;
@@ -480,6 +482,41 @@ function renderDays(){
 const REC_BASE=56, HRV_BASE=59; // used until 3+ days are logged
 const addDays=(t,n)=>{const x=parseYmd(t);x.setDate(x.getDate()+n);return ymd(x)};
 // a lift with sets logged today stays visible even if the plan changed since
+/* ---------- your own extra exercises (any day) ---------- */
+const extraId=n=>'e-'+slug(n);
+const AB_PICKS=['Knee raise','Hanging leg raise','Cable crunch','Ab crunch machine','Decline sit-up','Russian twist','Plank'];
+const extraSlot=n=>({m:/raise|crunch|sit-up|twist|plank|ab\b|abs|wheel|v-up|dead bug|pallof/i.test(n)?'Abs · extra':'Extra',s:n,sr:'3 × 10–15',o:[{n,eq:'FW'}],extra:1});
+const extrasOn=t=>((S.extra||{})[t]||[]);
+function addExtra(t,n){n=String(n||'').trim().slice(0,60);if(!n)return false;S.extra=S.extra||{};const a=S.extra[t]=S.extra[t]||[];if(!a.includes(n))a.push(n);const ks=Object.keys(S.extra).sort();while(ks.length>60)delete S.extra[ks.shift()];return true}
+function removeExtra(t,n){const a=extrasOn(t),i=a.indexOf(n);if(i>=0)a.splice(i,1);save();render()}
+function logHistOn(t,k,w,sets){const h=(S.hist[k]=S.hist[k]||[]);const e=[t,w,sets];const i=h.findIndex(x=>x[0]===t);if(i>=0)h[i]=e;else{h.push(e);h.sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0)}if(h.length>40)h.splice(0,h.length-40)}
+// one-tap link: ?log=<name>&d=YYYY-MM-DD&s=55x25,55x25&u=lb
+function applyLogLink(){
+  const q=new URLSearchParams(location.search);const n=q.get('log');if(!n)return;
+  history.replaceState(null,'',location.pathname);
+  const t=/^\d{4}-\d{2}-\d{2}$/.test(q.get('d')||'')?q.get('d'):today();
+  const u=q.get('u')==='kg'?'kg':'lb',f=u===S.unit?1:(S.unit==='kg'?1/2.20462:2.20462),r=S.unit==='kg'?0.5:1;
+  const sets=(q.get('s')||'').split(',').map(x=>x.split('x').map(Number)).filter(x=>x.length===2&&x.every(v=>v>=0&&isFinite(v))).slice(0,10).map(([w,rp])=>({w:Math.round(w*f/r)*r,r:rp,d:true}));
+  if(!sets.length||!addExtra(t,n))return;
+  const id=extraId(n);S.sets=S.sets||{};S.sets[t]=S.sets[t]||{};
+  if(Array.isArray(S.sets[t][id])&&S.sets[t][id].some(x=>x&&x.d)){toast(n+' is already logged for '+fmtDate(t));return}
+  S.sets[t][id]=sets;S.done[t]=S.done[t]||{};S.done[t][id]=true;
+  logHistOn(t,slug(n),sets[sets.length-1].w,sets.map(x=>[x.w,x.r]));
+  save();toast('Added '+n+' to '+fmtDate(t)+': '+sets.length+' sets');
+}
+function extrasSection(m,tracked,dn){
+  const t=today(),list=extrasOn(t);
+  if(list.length){m.append(sectHead('Added by you','Extra exercises'));list.forEach(n=>{const id=extraId(n);tracked.push(id);m.append(slotCard(id,extraSlot(n),dn))})}
+  const inp=el('input',{type:'text',class:'rin',placeholder:'e.g. Knee raise','aria-label':'Exercise name',maxlength:'60'});
+  const go=()=>{if(addExtra(t,inp.value)){save();render();toast('Added. Enter weight and reps, then tick each set.')}else inp.focus()};
+  inp.addEventListener('keydown',e=>{if(e.key==='Enter')go()});
+  m.append(el('details',{class:'addlift',...(list.length?{}:{})},el('summary',{},'Add your own exercise'+(list.length?' · '+list.length+' added':'')),
+    el('p',{class:'last'},'Anything not in the plan. It gets 3 sets with weight and reps, counts toward today\'s weight moved, and keeps its own history.'),
+    el('div',{class:'rform two'},inp,el('button',{type:'button',class:'btn primary',onclick:go},'Add')),
+    el('p',{class:'last'},'Quick add an ab move:'),
+    el('div',{class:'addl'},...AB_PICKS.filter(n=>!list.includes(n)).map(n=>el('button',{type:'button',class:'opt','aria-pressed':'false',onclick:()=>{addExtra(t,n);save();render();toast('Added '+n)}},'+ '+n))),
+    list.length?el('div',{class:'addl'},...list.map(n=>el('button',{type:'button',class:'opt','aria-pressed':'true',onclick:()=>removeExtra(t,n)},'✕ Remove '+n))):null));
+}
 const addedToday=id=>!!(S.addl&&S.addl[today()]&&S.addl[today()][id]);
 function toggleAdd(id){S.addl=S.addl||{};const t=today();S.addl[t]=S.addl[t]||{};if(S.addl[t][id])delete S.addl[t][id];else S.addl[t][id]=1;const ks=Object.keys(S.addl).sort();while(ks.length>14)delete S.addl[ks.shift()];save();render()}
 const loggedToday=id=>{const r=((S.sets||{})[today()]||{})[id];return Array.isArray(r)&&r.some(x=>x&&typeof x==='object'&&x.d)};
@@ -635,6 +672,7 @@ function render(){
         ...hidden.map(([sid,x])=>el('button',{type:'button',class:'opt','aria-pressed':'false',onclick:()=>toggleAdd(sid)},'+ '+x.m+' · '+x.s)))));
     if(swapLift)m.append(liftWrap);
   }
+  if(view===todayIdx())extrasSection(m,tracked,dn);
   w.extras.forEach(x=>{
     if(x.kind==='finisher'){
       m.append(sectHead('Optional · 8–12 min',x.title));
@@ -814,7 +852,7 @@ fetch('data.json',{cache:'no-cache'}).then(r=>r.json()).then(j=>{DATA=j;
   DATA.days.forEach(d=>{d.slots.forEach((sl,i)=>sl._i=i);const mv=d.slots.filter(sl=>sl.at!=null);d.slots=d.slots.filter(sl=>sl.at==null);mv.forEach(sl=>{const k=d.slots.findIndex(x=>x._i===sl.at);d.slots.splice(k<0?d.slots.length:k,0,sl)})});
   // Lighter Thu/Fri split starts on DATA.lightFrom
   if(DATA.lightFrom&&today()>=DATA.lightFrom){DATA.days.forEach(d=>{d.slots.forEach(sl=>{if(sl.light)Object.assign(sl,sl.light);if(sl.alt!=null){const wk=Math.floor((parseYmd(today())-parseYmd(DATA.lightFrom))/6048e5);if(wk%2!==sl.alt)sl.off=1}});if(DATA.lightFocus&&DATA.lightFocus[d.day])d.focus=DATA.lightFocus[d.day]});DATA.week.forEach(w=>{if(w.lightAbsNote)w.absNote=w.lightAbsNote})}
-  render()}).catch(()=>{document.getElementById('main').textContent='Could not load the plan. Reload the page to try again.'});
+  applyLogLink();render()}).catch(()=>{document.getElementById('main').textContent='Could not load the plan. Reload the page to try again.'});
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 </script>
 </body>
