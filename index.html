@@ -155,6 +155,7 @@ button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid
 .legend .k::before{content:'';display:inline-block;width:12px;height:8px;margin-right:5px;border-radius:2px;vertical-align:middle}
 .legend .kv::before{background:var(--accent);opacity:.35}.legend .kr::before{background:var(--ok);height:3px}.legend .ka::before{border-top:1px dashed var(--muted);height:0}
 .wkavg{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:12px;text-align:center;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}.wkavg div{display:grid}.wkavg b{color:var(--fg);font-size:13px}
+.pdemo summary{padding:0 14px 8px}
 .addlift{margin:6px 0 14px}.addlift summary{cursor:pointer;color:var(--accent);font-weight:600;font-size:14px;padding:8px 0}
 .addl{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .rform.two{grid-template-columns:1fr auto;margin-top:8px}
@@ -633,14 +634,75 @@ function trendBox(){
     dm.some(x=>x!=null)?el('p',{class:'last'},'Average recovery by weekday, last 8 weeks.'):null))}
 const recNow=()=>view===todayIdx()?(S.rec[today()]||null):null;
 
+/* ---------- catch-up session (missed lift day + today's, as supersets) ---------- */
+// [missed-day slots, today's slots] are paired so the two lifts never compete for the same muscles. Keyed by today's day; entries are [day, slot _i].
+const CATCHUP={
+  1:[[[5,3],[1,4]],[[5,0],[1,0]],[[5,4],[1,1]],[[5,6],[1,5]]],
+  2:[[[1,0],[2,0]],[[1,1],[2,3]],[[1,4],[2,4]],[[1,5],[2,5]]],
+  3:[[[3,0],[2,4]],[[3,3],[2,0]],[[3,2],[2,3]],[[3,4],[2,5]]],
+  4:[[[3,0],[4,5]],[[3,3],[4,0]],[[3,2],[4,2]],[[3,4],[4,3]]],
+  5:[[[5,3],[4,5]],[[5,0],[4,0]],[[5,4],[4,2]],[[5,6],[4,3]]]};
+const CU_IN=60, CU_ROUND=90; // seconds: between the two lifts, between rounds
+let PAIR={}; // slot id -> {p: partner id, tag, first, firstName, name}; filled by render() in catch-up mode only
+const slotAt=(n,i)=>DATA.days[n-1].slots.find(x=>x._i===i);
+const optName=(id,s)=>{const O=S.custom[id]||s.o;return (O[S.sel[id]??0]||O[0]||{n:s.s}).n.split(' · ')[0]};
+const cuTitle=s=>/^(Row|Pull-down|Biceps)$/.test(s.m)?s.m+' ('+s.s.toLowerCase()+')':s.s.replace(/ \(.*\)/,'');
+function prevLift(){for(let b=1;b<7;b++){const w=DATA.week[(todayIdx()-b+7)%7];if(w.lift)return{date:addDays(today(),-b),w,day:DATA.days[w.lift-1]}}return null}
+// missed = none of that day's lifts were ticked on its date or on any day since (today excluded)
+function missedLift(){
+  if(!DATA.week[todayIdx()].lift)return null;
+  const p=prevLift();if(!p)return null;
+  if(!Object.values(S.hist).some(h=>h.some(e=>e[0]<p.date)))return null; // new user, nothing to catch up on
+  for(let d=p.date;d<today();d=addDays(d,1)){const x=(S.sets||{})[d]||{};for(const id in x)if(id.startsWith('d'+p.day.day+'s')&&Array.isArray(x[id])&&x[id].some(y=>y&&y.d))return null}
+  return p}
+const cuState=()=>(S.cu||{})[today()]||null;
+function setCu(v){S.cu=S.cu||{};S.cu[today()]=v;const ks=Object.keys(S.cu).sort();while(ks.length>14)delete S.cu[ks.shift()];save();render();scrollTo({top:0})}
+function catchupCard(p,d){
+  const st=cuState();
+  if(st==='no')return el('button',{type:'button',class:'linkbtn',onclick:()=>setCu('on')},'Build a catch-up with '+DOW_FULL[p.w.dow]+'\'s lifts');
+  if(st==='on')return el('section',{class:'rec deload'},el('div',{class:'eyebrow'},'Catch-up session'),
+    el('p',{},'Do the two lifts in each pair back to back: rest '+CU_IN+' seconds between them and '+CU_ROUND+' seconds before the next round. Stop about 2 reps short of failure.'),
+    el('p',{},'Abs, cardio and finishers are skipped today. If you run short on time, drop the last pair.'),
+    el('button',{type:'button',class:'linkbtn',onclick:()=>setCu('no')},'Back to the normal '+DOW_FULL[DATA.week[todayIdx()].dow]+' session'));
+  return el('section',{class:'rec deload'},el('div',{class:'eyebrow'},'Missed '+DOW_FULL[p.w.dow]),
+    el('p',{},el('b',{},'No '+p.day.name+' lifts were logged for '+DOW_FULL[p.w.dow]+'.'),' Combine the key lifts from that day with today\'s '+d.name+' as 4 supersets?'),
+    el('div',{class:'rbtns'},el('button',{type:'button',class:'btn primary',onclick:()=>setCu('on')},'Build catch-up'),el('button',{type:'button',class:'btn',onclick:()=>setCu('no')},'Keep today as planned')))}
+function catchupLifts(m,p,d,tracked,dn){
+  const used=new Set();
+  CATCHUP[d.day].forEach((pr,i)=>{
+    const [a,b]=pr.map(([n,x])=>({id:'d'+n+'s'+x,s:slotAt(n,x)}));
+    [a,b].forEach((x,j)=>{const o=j?a:b;used.add(x.id);PAIR[x.id]={tag:(i+1)+(j?'B':'A'),p:o.id,ps:o.s,first:a,last:i===CATCHUP[d.day].length-1}});
+    m.append(sectHead('Superset '+(i+1)+' of '+CATCHUP[d.day].length,cuTitle(a.s)+' + '+cuTitle(b.s)));
+    [a,b].forEach(x=>{tracked.push(x.id);m.append(slotCard(x.id,x.s,dn))});
+  });
+  const rest=[p.day,d].flatMap(y=>y.slots.map(s=>({id:'d'+y.day+'s'+s._i,s}))).filter(x=>!used.has(x.id));
+  const shown=rest.filter(x=>loggedToday(x.id)||addedToday(x.id));
+  if(shown.length){m.append(sectHead('On top of the supersets','Other lifts'));shown.forEach(x=>{tracked.push(x.id);m.append(slotCard(x.id,x.s,dn))})}
+  m.append(el('details',{class:'addlift'},el('summary',{},'Add a lift that was left out'),
+    el('p',{class:'last'},'The other lifts from both days. Adding one only affects today.'),
+    el('div',{class:'addl'},...rest.filter(x=>!loggedToday(x.id)).map(x=>{const on=addedToday(x.id);return el('button',{type:'button',class:'opt','aria-pressed':String(on),onclick:()=>toggleAdd(x.id)},(on?'✓ ':'+ ')+x.s.m+' · '+x.s.s)}))));
+}
+// rest after ticking set i of a superset lift
+function pairRest(id,i,rows){
+  const q=PAIR[id],pr=((S.sets||{})[today()]||{})[q.p]||[],pn=optName(q.p,q.ps);
+  if(!(pr[i]&&pr[i].d)&&i<setsAdj(q.ps))return[CU_IN,'Next: '+pn+' · set '+(i+1)];
+  const n=rows.findIndex(x=>!x.d);
+  if(n>=0)return[CU_ROUND,'Next round: '+optName(q.first.id,q.first.s)+' · set '+(n+1)];
+  return[CU_ROUND,q.last?'Last pair done':'Next superset'];
+}
+
 /* ---------- render ---------- */
 function render(){
   if(!DATA)return;
   renderDays();
   const w=DATA.week[view], d=w.lift?DATA.days[w.lift-1]:null, t=today(), dn=S.done[t]||{}, r=recNow();
   const m=document.getElementById('main');m.textContent='';
-  const tracked=[];
-  const head=el('section',{class:'dayhead'},
+  const tracked=[];PAIR={};
+  const miss=d&&view===todayIdx()&&!S.z2[t]?missedLift():null, cu=miss&&cuState()==='on';
+  const head=cu?el('section',{class:'dayhead'},
+    el('div',{class:'eyebrow'},DOW_FULL[w.dow]+' · Day '+miss.day.day+' + Day '+d.day),
+    el('h1',{},'Catch-up'),
+    el('p',{},miss.day.name+' (missed '+DOW_FULL[miss.w.dow]+') + '+d.name+' · 8 lifts in 4 supersets')):el('section',{class:'dayhead'},
     el('div',{class:'eyebrow'},DOW_FULL[w.dow]+(d?' · Day '+d.day+' of 5':'')),
     el('h1',{},d?d.name:w.name),
     el('p',{},d?d.focus+' · '+d.slots.filter(x=>!x.off).length+' lifts':w.focus));
@@ -651,14 +713,15 @@ function render(){
       el('p',{class:'last'},'No lifting and no cardio today. If Thursday\'s Zone 2 got skipped because your legs felt heavy, you can do it today instead.'))));
     m.append(backupBox());m.append(credits());return;
   }
-  if(view===todayIdx()){m.append(recoveryCard(w));const dl=deloadCard();if(dl)m.append(dl)}
+  if(view===todayIdx()){m.append(recoveryCard(w));const dl=deloadCard();if(dl)m.append(dl);if(miss)m.append(catchupCard(miss,d))}
   // Low recovery on a lift day: Zone 2 replaces the lift
   const swapLift=d&&view===todayIdx()&&!!S.z2[t];
   if(swapLift){
     m.append(sectHead('Instead of lifting','Zone 2 cardio'));
     const id='x-z2swap-0';tracked.push(id);m.append(slotCard(id,DATA.z2swap,dn));
   }
-  if(d){
+  if(cu)catchupLifts(m,miss,d,tracked,dn);
+  else if(d){
     const liftWrap=swapLift?el('details',{class:'moved'},el('summary',{},'Today\'s lift (do it tomorrow)')):m;
     if(!swapLift)m.append(sectHead('Lifting',d.name));
     const altDone=d.slots.some(x=>x.alt!=null&&x.off&&loggedToday('d'+d.day+'s'+x._i));
@@ -673,7 +736,7 @@ function render(){
     if(swapLift)m.append(liftWrap);
   }
   if(view===todayIdx())extrasSection(m,tracked,dn);
-  w.extras.forEach(x=>{
+  if(!cu)w.extras.forEach(x=>{
     if(x.kind==='finisher'){
       m.append(sectHead('Optional · 8–12 min',x.title));
       if(r==='m'||r==='l'||deloadOn()){m.append(el('p',{class:'snote'},deloadOn()?'Skip it during the lighter week.':'Skip it today. Finishers are only for days when recovery is 65% or higher.'));return}
@@ -710,8 +773,8 @@ function slotCard(id,s,dn){
   const o=OPTS[sel]||{n:'No option',eq:'M'}, k=exKey(o,log);
   const card=el('article',{class:'card'+(dn[id]?' done':'')});
   card.append(el('div',{class:'chead'},
-    el('div',{},el('div',{class:'eyebrow'},s.m),el('div',{class:'slot'},s.s)),
-    el('div',{class:'cright'},el('div',{class:'sr'},srAdj(s)),(s.log==='min'||(s.log==='none'&&!/^3 rounds/.test(s.sr)))?null:el('div',{class:'restlbl'},'Rest '+fmtT(restFor(s))),el('button',{type:'button',class:'edit',onclick:()=>{editing.add(id);rerender(card,id,s)}},'Edit options'))));
+    el('div',{},el('div',{class:'eyebrow'},(PAIR[id]?PAIR[id].tag+' · ':'')+s.m),el('div',{class:'slot'},s.s)),
+    el('div',{class:'cright'},el('div',{class:'sr'},srAdj(s)),(s.log==='min'||(s.log==='none'&&!/^3 rounds/.test(s.sr)))?null:el('div',{class:'restlbl'},PAIR[id]?'Superset':'Rest '+fmtT(restFor(s))),el('button',{type:'button',class:'edit',onclick:()=>{editing.add(id);rerender(card,id,s)}},'Edit options'))));
   const opts=el('div',{class:'opts',role:'group','aria-label':'Options for '+s.s});
   OPTS.forEach((op,j)=>opts.append(el('button',{type:'button',class:'opt','aria-pressed':String(j===sel),onclick:()=>{S.sel[id]=j;save();const n=rerender(card,id,s);n.querySelector('.opt[aria-pressed="true"]').scrollIntoView({block:'nearest',inline:'nearest'})}},
     el('span',{class:'eq'},op.eq),el('span',{class:'t'},op.n.split(' · ')[0]))));
@@ -721,7 +784,8 @@ function slotCard(id,s,dn){
     media.append(el('img',{src:'img/'+o.img+'.webp',alt:o.n+' demonstration',loading:'lazy',decoding:'async'}));
     if(o.ap)media.append(el('span',{class:'tag'},'Close variation, not exact'));
   }else media.append(el('div',{class:'none'},'No accurate demo for this one. Pick another option to see one.'));
-  card.append(media);
+  // supersets: fold the demo away so both lifts of a pair sit close together
+  card.append(PAIR[id]?el('details',{class:'pdemo'},el('summary',{},'Show demo'),media):media);
   const body=el('div',{class:'body'});
   const [nm,rx]=o.n.split(' · ');
   body.append(el('div',{class:'exname'},nm+' · '+EQ[o.eq]));
@@ -775,7 +839,7 @@ function slotCard(id,s,dn){
         ri,
         el('button',{type:'button',class:'tick','aria-pressed':String(row.d),'aria-label':(row.d?'Undo set ':'Complete set ')+(i+1),onclick:()=>{
           if(!row.d){const v=parseFloat(wi.value);row.w=isNaN(v)?row.w:v;const rv=parseInt(ri.value,10);row.r=isNaN(rv)?row.r:rv}
-          row.d=!row.d;commitSets();if(row.d){const nxt=rows.findIndex(x=>!x.d);startRest(restFor(s),nxt>=0?'Next: set '+(nxt+1)+' · '+nm:'Next exercise')}render()}},'✓')));
+          row.d=!row.d;commitSets();if(row.d){const nxt=rows.findIndex(x=>!x.d);if(PAIR[id])startRest(...pairRest(id,i,rows));else startRest(restFor(s),nxt>=0?'Next: set '+(nxt+1)+' · '+nm:'Next exercise')}render()}},'✓')));
     });
     body.append(box);
     body.append(el('div',{class:'last'},...(le?['Last time: ',el('b',{},(le[2]&&le[2].length?le[2].map(x=>x[0]+'×'+(x[1]||'?')).join(', '):le[1]+' '+S.unit)),(le[2]&&le[2].length?' '+S.unit:''),' on '+fmtDate(le[0])]:['Tap ✓ after each set to log it.'])));
@@ -854,7 +918,7 @@ fetch('data.json',{cache:'no-cache'}).then(r=>r.json()).then(j=>{DATA=j;
   if(DATA.lightFrom&&today()>=DATA.lightFrom){DATA.days.forEach(d=>{d.slots.forEach(sl=>{if(sl.light)Object.assign(sl,sl.light);if(sl.alt!=null){const wk=Math.floor((parseYmd(today())-parseYmd(DATA.lightFrom))/6048e5);if(wk%2!==sl.alt)sl.off=1}});if(DATA.lightFocus&&DATA.lightFocus[d.day])d.focus=DATA.lightFocus[d.day]});DATA.week.forEach(w=>{if(w.lightAbsNote)w.absNote=w.lightAbsNote})}
   applyLogLink();render()}).catch(()=>{document.getElementById('main').textContent='Could not load the plan. Reload the page to try again.'});
 // Auto-update: when the app opens or comes back to the front, check the live version and reload if it changed.
-const APP_VER='splitday-v22';
+const APP_VER='splitday-v23';
 async function checkUpdate(){try{const r=await fetch('sw.js?t='+Date.now(),{cache:'no-store'});const m=(await r.text()).match(/splitday-v\d+/);if(!m||m[0]===APP_VER)return;
   let tried=null;try{tried=sessionStorage.getItem('splitday.upd')}catch(e){}if(tried===m[0])return;try{sessionStorage.setItem('splitday.upd',m[0])}catch(e){}
   if(navigator.serviceWorker){const reg=await navigator.serviceWorker.getRegistration();if(reg)await reg.update().catch(()=>{})}
