@@ -155,7 +155,6 @@ button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid
 .legend .k::before{content:'';display:inline-block;width:12px;height:8px;margin-right:5px;border-radius:2px;vertical-align:middle}
 .legend .kv::before{background:var(--accent);opacity:.35}.legend .kr::before{background:var(--ok);height:3px}.legend .ka::before{border-top:1px dashed var(--muted);height:0}
 .wkavg{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:12px;text-align:center;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}.wkavg div{display:grid}.wkavg b{color:var(--fg);font-size:13px}
-.pdemo summary{padding:0 14px 8px}
 .addlift{margin:6px 0 14px}.addlift summary{cursor:pointer;color:var(--accent);font-weight:600;font-size:14px;padding:8px 0}
 .addl{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .rform.two{grid-template-columns:1fr auto;margin-top:8px}
@@ -784,8 +783,7 @@ function slotCard(id,s,dn){
     media.append(el('img',{src:'img/'+o.img+'.webp',alt:o.n+' demonstration',loading:'lazy',decoding:'async'}));
     if(o.ap)media.append(el('span',{class:'tag'},'Close variation, not exact'));
   }else media.append(el('div',{class:'none'},'No accurate demo for this one. Pick another option to see one.'));
-  // supersets: fold the demo away so both lifts of a pair sit close together
-  card.append(PAIR[id]?el('details',{class:'pdemo'},el('summary',{},'Show demo'),media):media);
+  card.append(media);
   const body=el('div',{class:'body'});
   const [nm,rx]=o.n.split(' · ');
   body.append(el('div',{class:'exname'},nm+' · '+EQ[o.eq]));
@@ -918,7 +916,7 @@ fetch('data.json',{cache:'no-cache'}).then(r=>r.json()).then(j=>{DATA=j;
   if(DATA.lightFrom&&today()>=DATA.lightFrom){DATA.days.forEach(d=>{d.slots.forEach(sl=>{if(sl.light)Object.assign(sl,sl.light);if(sl.alt!=null){const wk=Math.floor((parseYmd(today())-parseYmd(DATA.lightFrom))/6048e5);if(wk%2!==sl.alt)sl.off=1}});if(DATA.lightFocus&&DATA.lightFocus[d.day])d.focus=DATA.lightFocus[d.day]});DATA.week.forEach(w=>{if(w.lightAbsNote)w.absNote=w.lightAbsNote})}
   applyLogLink();render()}).catch(()=>{document.getElementById('main').textContent='Could not load the plan. Reload the page to try again.'});
 // Auto-update: when the app opens or comes back to the front, check the live version and reload if it changed.
-const APP_VER='splitday-v23';
+const APP_VER='splitday-v24';
 async function checkUpdate(){try{const r=await fetch('sw.js?t='+Date.now(),{cache:'no-store'});const m=(await r.text()).match(/splitday-v\d+/);if(!m||m[0]===APP_VER)return;
   let tried=null;try{tried=sessionStorage.getItem('splitday.upd')}catch(e){}if(tried===m[0])return;try{sessionStorage.setItem('splitday.upd',m[0])}catch(e){}
   if(navigator.serviceWorker){const reg=await navigator.serviceWorker.getRegistration();if(reg)await reg.update().catch(()=>{})}
